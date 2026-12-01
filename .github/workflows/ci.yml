@@ -17,8 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Set up repository Rust toolchain
+        run: rustup toolchain install --no-self-update
 
       - name: Cache cargo registry
         uses: actions/cache@v6
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.89.0
       - name: Check minimum supported Rust version
-        run: cargo check --locked --all-targets --all-features
+        run: cargo +1.89.0 check --locked --all-targets --all-features
 
   fmt:
     name: Format
@@ -49,10 +49,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
+      - name: Set up repository Rust toolchain
+        run: rustup toolchain install --no-self-update
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -63,10 +61,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      - name: Set up repository Rust toolchain
+        run: rustup toolchain install --no-self-update
 
       - name: Cache cargo registry
         uses: actions/cache@v6
@@ -91,8 +87,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Set up repository Rust toolchain
+        run: rustup toolchain install --no-self-update
 
       - name: Cache cargo registry
         uses: actions/cache@v6
@@ -115,8 +111,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Set up repository Rust toolchain
+        run: rustup toolchain install --no-self-update
 
       - name: Cache cargo registry
         uses: actions/cache@v6

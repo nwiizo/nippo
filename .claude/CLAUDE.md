@@ -12,7 +12,7 @@ cargo build --release -p nippo --features tui             # ledger TUI 付きビ
 cargo install --path crates/collector                     # ローカルインストール
 ```
 
-- Rust edition 2024、Rust 1.85+ が必要
+- Rust edition 2024。最低対応版は Rust 1.89。開発には `rust-toolchain.toml` のツールチェーンを使う
 - `.unwrap()` は使わない。`anyhow::Result` + `?` で処理する
 
 ## 変更時の注意

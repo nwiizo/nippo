@@ -260,7 +260,6 @@ fn run() -> Result<()> {
             if !include_self {
                 retain_non_current_sessions(&mut sessions, &current_host_session_ids());
             }
-            sessions = merge_sessions_by_id(sessions);
 
             if !include_prompt_noise {
                 retain_meaningful_prompts(&mut sessions);
@@ -483,12 +482,14 @@ fn collect_from_sources(
 ) -> Result<(Vec<RawSession>, usize)> {
     let mut sessions = Vec::new();
     let mut total_files = 0;
+    let mut claude_files = Vec::new();
 
     for source in sources {
         match source {
             DataSource::Claude => {
-                total_files += discover_claude_session_files(claude_dir)?.len();
-                sessions.extend(collect_claude_sessions(claude_dir, filter)?);
+                claude_files = discover_claude_session_files(claude_dir)?;
+                total_files += claude_files.len();
+                sessions.extend(collect_claude_sessions(&claude_files, filter));
             }
             DataSource::Codex => {
                 total_files += discover_codex_history_files(codex_dir)?.len();
@@ -502,6 +503,10 @@ fn collect_from_sources(
         }
     }
 
+    let mut sessions = merge_sessions_by_id(sessions);
+    if !claude_files.is_empty() {
+        sources::claude_code::account_response_usage(&mut sessions, &claude_files, filter)?;
+    }
     Ok((sessions, total_files))
 }
 

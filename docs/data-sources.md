@@ -6,7 +6,7 @@ Claude Code / Codex / opencode のセッションデータの保存場所と形�
 
 ```
 ~/.claude/projects/{project-dir}/{session-uuid}.jsonl
-~/.claude/projects/{project-dir}/subagents/agent-{id}.jsonl
+~/.claude/projects/{project-dir}/{session-uuid}/subagents/agent-{id}.jsonl
 ```
 
 - `{project-dir}`: 作業ディレクトリの絶対パスを `-` 区切りに変換したもの
@@ -67,6 +67,7 @@ collector は `projects/**/*.jsonl` を探索し、プロジェクト名には�
   "timestamp": "2026-03-21T03:31:11.083Z",
   "message": {
     "role": "assistant",
+    "id": "msg_example",
     "model": "claude-opus-4-6",
     "content": [/* content blocks */],
     "usage": {
@@ -76,6 +77,14 @@ collector は `projects/**/*.jsonl` を探索し、プロジェクト名には�
   }
 }
 ```
+
+同じ応答の思考・本文・ツール呼び出しが別々の行に保存されることがある。
+collector は同じセッションの `message.id` ごとに応答を1件と数える。各行に繰り返し記録された
+`usage.input_tokens` と `usage.output_tokens` も一度だけ加算し、後続行で値が増えた場合は差分を使う。
+ツール呼び出しと操作時刻は各行から取る。行の `uuid` が異なれば、同時刻の同名ツールも別々に数える。
+期間を指定した場合は、同じ応答の期間開始前の使用量を分割ファイルからも確認し、期間内の増分を計上する。
+応答 ID がない旧形式は従来どおり行単位で集計する。表示するトークン数は保存された値の集計で、
+請求額やキャッシュ込みの入力総量を表すものではない。[Anthropic の使用量集計](https://code.claude.com/docs/en/agent-sdk/cost-tracking#track-per-step-usage)
 
 ## content ブロック型
 
@@ -88,7 +97,7 @@ collector は `projects/**/*.jsonl` を探索し、プロジェクト名には�
 
 user メッセージの content は `string`（単純テキスト）または `array`（content ブロック配列）のどちらか。
 
-`isMeta: true`、`isSynthetic: true`、または `origin.kind` が `peer` /
+`isMeta: true`、`isSynthetic: true`、`isCompactSummary: true`、または `origin.kind` が `peer` /
 `task-notification` / `coordinator` / `auto-continuation` / `unclassified` の発言は、
 自動挿入されたものとして保持する。通常出力と `decisions` からは除外し、
 `--include-prompt-noise` を指定すると `user_prompts` に `is_meta: true` を付けて出力する。
@@ -150,9 +159,9 @@ SELECT id, cwd, git_branch, rollout_path FROM threads;
 記録を収集する。`content` 配列の `input_text` を改行で連結し、空の本文を除外する。
 同じ発言の通知である `event_msg` の `user_message` は加算しない。
 
-Codex 0.166.0 のローカル履歴で確認した
-`internal_chat_message_metadata_passthrough.content_item_metadata` が content と同じ長さで、
-対応する `provenance.type` が `harness` / `agents_md` のブロックは自動挿入分として分離する。
+Codex のメッセージでは、`internal_chat_message_metadata_passthrough.content_item_metadata` が content と同じ長さで、
+対応する `provenance.type` が `harness` / `agents_md` / `skills` / `developer_instructions` / `tool`
+のブロックは自動挿入分として分離する。
 同じ message に本人の本文が混在していても、本人の本文は残す。
 調査用出力では分離した本文に `is_meta: true` を付ける。その他の prompt は従来の
 `text` / `timestamp` のみ。metadata がない・配列長が不一致・未知の由来の場合は従来の本文判定を使う。
@@ -168,6 +177,19 @@ Codex 0.166.0 のローカル履歴で確認した
 照合されなかった発言は両方の保存先から残す。
 両方に共通するメッセージ ID がないため、同一発言かどうかの判断は本文と時刻に基づく。
 照合には省略前の本文を使い、照合後に従来と同じ長さへ制限する。
+
+## Codex の子エージェントとファイル操作
+
+子の rollout の先頭（`ordinal: 0`）に `subagent_history_start_ordinal` があれば、
+それより小さい `ordinal` の記録は親から引き継いだ文脈として読み飛ばす。
+この境界に達した行から子の発言、操作、使用量を集計する。境界情報がない履歴は従来どおり読む。
+[Codex 0.172.0 の履歴境界の定義](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/protocol/src/protocol.rs#L3612-L3617)
+
+`files_touched` は、従来の `exec_command_end` / `patch_apply_end` に加え、
+rollout の `event_msg.item_completed` からも取得する。`CommandExecution` は成功時の解析済みパス、
+`FileChange` は成功時の変更元・移動先、`ImageView` は表示した画像、画像生成は保存に成功したパスを使う。
+ツール回数は引き続きモデルの呼び出し記録から数える。公開 App Server API と保存済み rollout では
+イベント名と項目の表記が異なる。[App Server の完了通知](https://learn.chatgpt.com/docs/app-server#file-change-approvals)・[0.172.0 の内部項目型](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/protocol/src/items.rs)
 
 ## Codex のトークン使用量
 
@@ -289,12 +311,15 @@ JSON の `render_helpers` はローカル時刻のセッション範囲、30 分
 - Claude も Codex もなく opencode のデータがあれば `opencode`
 - 明示的に混ぜたいときだけ `--source all`（利用可能な全ソースをマージ）
 
-## 形式と仕様の確認範囲（2026-10-30）
+## 形式と仕様の確認範囲（2026-11-30）
 
-公式資料で保存先・由来情報を確認し、ローカル履歴の項目は別途照合した。
-実行環境は Claude Code 2.1.314 / Codex CLI 0.166.0。
-Claude の `isMeta` は 2.1.273 / 2.1.281 の保存済み履歴、Codex の provenance と
-`token_usage_record` は 0.166.0 の保存済み履歴で確認した。
+Claude Code 2.1.332 の保存済み履歴で、応答 ID と使用量が複数行に繰り返される例と
+`isCompactSummary` を確認した。Codex CLI 0.172.0 の rollout では、スキル本文の由来、
+子エージェントの履歴境界、ファイル操作の完了記録を同版の公式ソースと照合した。
+`developer_instructions` と `tool` は公式の型定義で確認した。[Codex の由来情報の定義](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/protocol/src/models/item_metadata.rs#L55-L82)
+
+以前の調査では Claude の `isMeta` を 2.1.273 / 2.1.281、Codex の provenance と
+`token_usage_record` を 0.166.0 の保存済み履歴で確認した。
 内部 JSONL と `state_5.sqlite` の列構成は将来変わり得る。クラウド専用・保存を無効にした
 セッションや、参照できない rollout は復元しない。
 

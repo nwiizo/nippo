@@ -1,6 +1,6 @@
 [package]
 name = "nippo"
-version = "0.1.9"
+version = "0.1.10"
 edition = "2024"
 rust-version = "1.89"
 description = "Claude Code, Codex, and opencode session collector for daily reports and reflection"
@@ -24,11 +24,12 @@ serde_json = "1"
 serde_yaml = "0.9"
 rayon = "1"
 glob = "0.3"
+percent-encoding = "2"
 chrono = { version = "0.4", features = ["serde"] }
 iana-time-zone = "0.1"
 clap = { version = "4", features = ["derive"] }
 anyhow = "1"
-rusqlite = "0.41"
+rusqlite = "0.43"
 ratatui = { version = "0.30", optional = true, default-features = false, features = ["crossterm", "layout-cache", "underline-color"] }
 
 [dev-dependencies]

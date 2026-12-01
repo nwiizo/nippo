@@ -125,6 +125,7 @@ fn collect_rollout_entries(
     let mut user_entries = Vec::new();
     let mut assistant_entries = Vec::new();
     let mut token_usage = TokenUsageTracker::default();
+    let mut own_history_start = None;
 
     for line in reader.lines() {
         let line = match line {
@@ -150,6 +151,18 @@ fn collect_rollout_entries(
         let Some(payload) = value.get("payload") else {
             continue;
         };
+        let ordinal = value.get("ordinal").and_then(Value::as_u64);
+        if item_type == "session_meta" && ordinal == Some(0) {
+            own_history_start = payload
+                .get("subagent_history_start_ordinal")
+                .and_then(Value::as_u64);
+        }
+        if ordinal
+            .zip(own_history_start)
+            .is_some_and(|(ordinal, start)| ordinal < start)
+        {
+            continue;
+        }
         // Track totals before applying the date filter so repeated updates cannot
         // bring usage from a previous day into this period.
         let usage = token_usage.extract(timestamp, item_type, payload);
@@ -203,7 +216,10 @@ fn extract_rollout_user_entries(timestamp: &str, payload: &Value) -> Vec<ParsedU
             .and_then(|items| items[index].get("provenance"))
             .and_then(|value| value.get("type"))
             .and_then(Value::as_str);
-        if matches!(origin, Some("harness" | "agents_md")) {
+        if matches!(
+            origin,
+            Some("harness" | "agents_md" | "skills" | "developer_instructions" | "tool")
+        ) {
             meta.push(text);
         } else {
             human.push(text);
@@ -225,11 +241,7 @@ fn extract_rollout_user_entries(timestamp: &str, payload: &Value) -> Vec<ParsedU
 fn empty_assistant_entry(timestamp: &str) -> ParsedAssistantEntry {
     ParsedAssistantEntry {
         timestamp: timestamp.to_string(),
-        message_count: 0,
-        tool_uses: Vec::new(),
-        input_tokens: 0,
-        output_tokens: 0,
-        file_paths: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -327,28 +339,8 @@ fn extract_rollout_entry(
             ..empty_assistant_entry(timestamp)
         }),
         // event_msg payloads
-        ("event_msg", Some("exec_command_end")) => {
-            let file_paths = payload
-                .get("parsed_cmd")
-                .and_then(Value::as_array)
-                .map(|commands| extract_paths_from_commands(commands))
-                .unwrap_or_default();
-            (!file_paths.is_empty()).then(|| ParsedAssistantEntry {
-                file_paths,
-                ..empty_assistant_entry(timestamp)
-            })
-        }
-        ("event_msg", Some("patch_apply_end")) => {
-            let file_paths = payload
-                .get("changes")
-                .and_then(Value::as_object)
-                .map(|changes| {
-                    let mut paths: Vec<String> = changes.keys().cloned().collect();
-                    paths.sort();
-                    paths.dedup();
-                    paths
-                })
-                .unwrap_or_default();
+        ("event_msg", Some(kind)) => {
+            let file_paths = event_file_paths(kind, payload)?;
             (!file_paths.is_empty()).then(|| ParsedAssistantEntry {
                 file_paths,
                 ..empty_assistant_entry(timestamp)
@@ -358,8 +350,87 @@ fn extract_rollout_entry(
     }
 }
 
-fn extract_paths_from_commands(commands: &[Value]) -> Vec<String> {
+fn event_file_paths(kind: &str, payload: &Value) -> Option<Vec<String>> {
+    let (kind, item) = if kind == "item_completed" {
+        let item = payload.get("item")?;
+        (item.get("type")?.as_str()?, item)
+    } else {
+        (kind, payload)
+    };
+    match kind {
+        "CommandExecution" | "FileChange" if item.get("status")?.as_str()? != "completed" => None,
+        "exec_command_end"
+            if item
+                .get("exit_code")
+                .and_then(Value::as_i64)
+                .is_some_and(|code| code != 0) =>
+        {
+            None
+        }
+        "exec_command_end" | "CommandExecution" => Some(extract_paths_from_commands(
+            item.get("parsed_cmd")?.as_array()?,
+            item.get("cwd").and_then(Value::as_str),
+        )),
+        "patch_apply_end" if item.get("success").and_then(Value::as_bool) == Some(false) => None,
+        "patch_apply_end" | "FileChange" => {
+            let mut paths = Vec::new();
+            for (path, change) in item.get("changes")?.as_object()? {
+                paths.push(path.clone());
+                if let Some(moved_to) = change.get("move_path").and_then(Value::as_str) {
+                    paths.push(moved_to.to_string());
+                }
+            }
+            Some(paths)
+        }
+        "ImageView" => Some(vec![display_rollout_path(item.get("path")?.as_str()?)]),
+        "Extension"
+            if item.get("kind")?.as_str()? == "image_gen.generation"
+                && item.get("status")?.as_str()? == "completed" =>
+        {
+            Some(vec![item.get("savedPath")?.as_str()?.to_owned()])
+        }
+        _ => None,
+    }
+}
+
+// Local PathUri values use file:/// and percent-encode path components. Preserve
+// opaque, non-UTF-8 and authority-bearing URIs as recorded.
+fn display_rollout_path(path: &str) -> String {
+    if let Some(local) = path.strip_prefix("file://")
+        && local.starts_with('/')
+        && !local.contains(['?', '#'])
+        && let Ok(decoded) = percent_encoding::percent_decode_str(local).decode_utf8()
+        && !decoded.contains('\0')
+    {
+        let local_path = &decoded[1..];
+        if windows_drive_path(local_path) {
+            return local_path.to_owned();
+        }
+        return decoded.into_owned();
+    }
+    path.to_owned()
+}
+
+fn windows_drive_path(path: &str) -> bool {
+    matches!(path.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
+}
+
+fn resolve_command_path(cwd: &str, path: &str) -> String {
+    if windows_drive_path(path) || path.starts_with(['/', '\\']) {
+        return path.to_owned();
+    }
+    if windows_drive_path(cwd) || cwd.starts_with(r"\\") {
+        return format!("{}/{}", cwd.trim_end_matches(['/', '\\']), path).replace('\\', "/");
+    }
+    if cwd.starts_with('/') {
+        return format!("{}/{}", cwd.trim_end_matches('/'), path);
+    }
+    path.to_owned()
+}
+
+fn extract_paths_from_commands(commands: &[Value], cwd: Option<&str>) -> Vec<String> {
     let mut paths = Vec::new();
+    let cwd = cwd.map(display_rollout_path);
 
     for command in commands {
         let command_type = command.get("type").and_then(Value::as_str).unwrap_or("");
@@ -369,7 +440,10 @@ fn extract_paths_from_commands(commands: &[Value]) -> Vec<String> {
         if let Some(path) = command.get("path").and_then(Value::as_str)
             && !path.is_empty()
         {
-            paths.push(path.to_string());
+            paths.push(resolve_command_path(
+                cwd.as_deref().unwrap_or_default(),
+                path,
+            ));
         }
     }
 

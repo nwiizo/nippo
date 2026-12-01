@@ -61,9 +61,11 @@ impl ParsedUserEntry {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ParsedAssistantEntry {
     pub timestamp: String,
+    pub record_id: Option<String>,
+    pub response_id: Option<String>,
     pub message_count: usize,
     pub tool_uses: Vec<String>,
     pub input_tokens: u64,
@@ -99,15 +101,7 @@ pub(crate) fn merge_sessions_by_id(sessions: Vec<RawSession>) -> Vec<RawSession>
     sessions.extend(sessions_without_id);
     for session in &mut sessions {
         deduplicate_user_entries(&mut session.user_entries);
-        session.assistant_entries.sort_by(|left, right| {
-            left.timestamp
-                .cmp(&right.timestamp)
-                .then_with(|| left.tool_uses.cmp(&right.tool_uses))
-                .then_with(|| left.input_tokens.cmp(&right.input_tokens))
-                .then_with(|| left.output_tokens.cmp(&right.output_tokens))
-                .then_with(|| left.file_paths.cmp(&right.file_paths))
-                .then_with(|| left.message_count.cmp(&right.message_count))
-        });
+        session.assistant_entries.sort_unstable();
         session.assistant_entries.dedup();
     }
     sessions
@@ -354,6 +348,8 @@ mod tests {
 
     fn assistant_entry(timestamp: &str, tool: &str) -> ParsedAssistantEntry {
         ParsedAssistantEntry {
+            record_id: None,
+            response_id: None,
             timestamp: timestamp.to_string(),
             message_count: 1,
             tool_uses: vec![tool.to_string()],
@@ -397,6 +393,8 @@ mod tests {
             }],
             assistant_entries: vec![
                 ParsedAssistantEntry {
+                    record_id: None,
+                    response_id: None,
                     timestamp: "2026-04-14T05:26:40Z".to_string(),
                     message_count: 1,
                     tool_uses: vec!["exec_command".to_string()],
@@ -411,6 +409,8 @@ mod tests {
                     ],
                 },
                 ParsedAssistantEntry {
+                    record_id: None,
+                    response_id: None,
                     timestamp: "2026-04-14T05:26:41Z".to_string(),
                     message_count: 0,
                     tool_uses: Vec::new(),

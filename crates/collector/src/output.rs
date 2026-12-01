@@ -334,7 +334,7 @@ pub fn format_summary(output: &CollectorOutput) -> String {
     writeln!(buf, "ソース: {}", format_source_line(&output.meta.source)).ok();
     writeln!(
         buf,
-        "期間: {} | セッション: {} | プロジェクト: {} | 意思決定: {}",
+        "期間: {} | セッション: {} | プロジェクト: {} | 判断の候補: {}",
         output.meta.filter_label,
         output.meta.total_sessions,
         s.projects_worked_on.len(),
@@ -387,10 +387,17 @@ pub fn format_summary(output: &CollectorOutput) -> String {
 
     if !output.decisions.is_empty() {
         writeln!(buf).ok();
-        writeln!(buf, "意思決定 ({}):", output.decisions.len()).ok();
+        writeln!(
+            buf,
+            "判断の候補として抽出した発言（{}件）",
+            output.decisions.len()
+        )
+        .ok();
         for d in output.decisions.iter().take(5) {
-            let ctx: String = d.context.chars().take(60).collect();
-            writeln!(buf, "  [{}] {}", d.project, ctx).ok();
+            let mut chars = d.user_prompt.chars();
+            let excerpt: String = chars.by_ref().take(60).collect();
+            let ellipsis = if chars.next().is_some() { "…" } else { "" };
+            writeln!(buf, "  [{}] {excerpt}{ellipsis}", d.project).ok();
         }
         if output.decisions.len() > 5 {
             writeln!(buf, "  ... 他 {} 件", output.decisions.len() - 5).ok();
@@ -794,6 +801,8 @@ mod tests {
                 is_meta: false,
             }],
             assistant_entries: vec![ParsedAssistantEntry {
+                record_id: None,
+                response_id: None,
                 timestamp: end.to_string(),
                 message_count: 1,
                 tool_uses: Vec::new(),
@@ -878,6 +887,8 @@ mod tests {
             ],
             assistant_entries: vec![
                 ParsedAssistantEntry {
+                    record_id: None,
+                    response_id: None,
                     timestamp: "2026-08-24T03:45:00Z".to_string(),
                     message_count: 1,
                     tool_uses: Vec::new(),
@@ -886,6 +897,8 @@ mod tests {
                     file_paths: Vec::new(),
                 },
                 ParsedAssistantEntry {
+                    record_id: None,
+                    response_id: None,
                     timestamp: "2026-08-24T19:01:00Z".to_string(),
                     message_count: 1,
                     tool_uses: Vec::new(),
@@ -931,6 +944,8 @@ mod tests {
             ],
             assistant_entries: vec![
                 ParsedAssistantEntry {
+                    record_id: None,
+                    response_id: None,
                     timestamp: "2026-04-01T09:05:00Z".to_string(),
                     message_count: 1,
                     tool_uses: Vec::new(),
@@ -939,6 +954,8 @@ mod tests {
                     file_paths: Vec::new(),
                 },
                 ParsedAssistantEntry {
+                    record_id: None,
+                    response_id: None,
                     timestamp: "2026-04-01T13:05:00Z".to_string(),
                     message_count: 1,
                     tool_uses: Vec::new(),
@@ -1063,6 +1080,33 @@ mod tests {
         assert!(summary.contains("集中: 1 ブロック | 最長: 0 分 | プロジェクト切替: 0 回"));
         assert_eq!(output.meta.source.requested, "auto");
         assert_eq!(output.meta.source.resolved, vec!["codex".to_string()]);
+    }
+
+    #[test]
+    fn summary_labels_candidate_prompts_and_marks_shortened_excerpts() {
+        let prompt = format!("{}にする", "あ".repeat(61));
+        let mut session =
+            timed_session("demo", "s1", "2026-04-01T10:00:00Z", "2026-04-01T10:01:00Z");
+        session.user_entries[0].text = prompt.clone();
+        let output = build_output(
+            vec![session],
+            "all time",
+            OutputPeriod {
+                from: None,
+                to: None,
+                timezone: "UTC".into(),
+            },
+            1,
+            false,
+            SourceMeta {
+                requested: "claude".into(),
+                resolved: vec!["claude".into()],
+            },
+        );
+        let summary = format_summary(&output);
+        assert!(summary.contains("判断の候補: 1"));
+        assert!(summary.contains(&format!("  [demo] {}…", "あ".repeat(60))));
+        assert_eq!(output.decisions[0].user_prompt, prompt);
     }
 
     #[test]

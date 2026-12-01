@@ -167,13 +167,15 @@ fn separates_harness_context_from_user_text_using_provenance() -> Result<()> {
     mixed["payload"]["content"] = json!([
         {"type": "input_text", "text": "Rust にする"},
         {"type": "input_text", "text": "Go にする"},
-        {"type": "input_text", "text": "Python にする"}
+        {"type": "input_text", "text": "Python にする"},
+        {"type": "input_text", "text": "skill body"}
     ]);
     mixed["payload"]["internal_chat_message_metadata_passthrough"] = json!({
         "content_item_metadata": [
             {"provenance": {"type": "user"}},
             {"provenance": {"type": "harness", "hook": true}},
-            {"provenance": {"type": "agents_md"}}
+            {"provenance": {"type": "agents_md"}},
+            {"provenance": {"type": "skills"}}
         ]
     });
     let mut entries = rollout();
@@ -190,8 +192,72 @@ fn separates_harness_context_from_user_text_using_provenance() -> Result<()> {
         .as_array()
         .context("prompts")?;
     assert_eq!(prompts.len(), 2);
-    assert!(prompts.iter().any(|prompt| prompt["is_meta"] == true && prompt["text"] == "Go にする\nPython にする"));
+    assert!(prompts.iter().any(|prompt| prompt["is_meta"] == true
+        && prompt["text"] == "Go にする\nPython にする\nskill body"));
     assert_eq!(diagnostic["decisions"], normal["decisions"]);
+    Ok(())
+}
+
+#[test]
+fn inherited_rollout_prefix_does_not_count_as_child_activity() -> Result<()> {
+    let ts = "2026-09-04T12:00:00Z";
+    let mut entries = vec![
+        json!({"type":"session_meta","timestamp":ts,"ordinal":0,"payload":{"subagent_history_start_ordinal":8}}),
+        json!({"type":"session_meta","timestamp":ts,"ordinal":1,"payload":{}}),
+        user_message(ts, "inherited prompt"),
+        usage_event(ts, true, 90, 10, 90, 10),
+        user_message(ts, PROMPT),
+        usage_event(ts, true, 4, 2, 94, 12),
+        usage_event(ts, true, 3, 1, 97, 13),
+    ];
+    for (entry, ordinal) in entries[2..].iter_mut().zip([3, 5, 8, 9, 10]) {
+        entry["ordinal"] = json!(ordinal);
+    }
+    let dir = fixture(None, &entries)?;
+    let output = collect(dir.path(), "codex", &["--include-prompt-noise"])?;
+    assert_eq!(output["stats"]["total_user_messages"], 1);
+    assert_eq!(output["sessions"][0]["user_prompts"][0]["text"], PROMPT);
+    assert_eq!(output["stats"]["total_input_tokens"], 7);
+    assert_eq!(output["stats"]["total_output_tokens"], 3);
+    Ok(())
+}
+
+#[test]
+fn collects_paths_from_successful_completed_items() -> Result<()> {
+    let mut entries = rollout();
+    for item in [
+        json!({"type":"FileChange","status":"completed","changes":{"old.rs":{"type":"update","move_path":"new.rs"}}}),
+        json!({"type":"CommandExecution","status":"completed","cwd":"file:///tmp/nippo-repro/src","parsed_cmd":[{"type":"read","path":"read.rs"}]}),
+        json!({"type":"ImageView","path":"file:///tmp/nippo-repro/preview%20image.png"}),
+        json!({"type":"ImageView","path":"file:///C:/Users/me/preview%20image.png"}),
+        json!({"type":"CommandExecution","status":"completed","cwd":"file:///C:/repo/src","parsed_cmd":[{"type":"read","path":"lib.rs"}]}),
+        json!({"type":"CommandExecution","status":"completed","cwd":r"C:\repo\src","parsed_cmd":[{"type":"read","path":"lib.rs"}]}),
+        json!({"type":"Extension","kind":"image_gen.generation","status":"completed","savedPath":"/tmp/nippo-repro/generated.png"}),
+        json!({"type":"FileChange","status":"failed","changes":{"failed.rs":{}}}),
+        json!({"type":"FileChange","status":"declined","changes":{"declined.rs":{}}}),
+    ] {
+        entries.push(json!({"type":"event_msg","timestamp":"2026-09-04T12:00:02Z","payload":{"type":"item_completed","item":item}}));
+    }
+    for (exit_code, path) in [(0, "src/read.rs"), (1, "missing.rs")] {
+        entries.push(json!({"type":"event_msg","timestamp":"2026-09-04T12:00:03Z","payload":{
+            "type":"exec_command_end","exit_code":exit_code,"parsed_cmd":[{"type":"read","path":path}]
+        }}));
+    }
+    let dir = fixture(None, &entries)?;
+    let output = collect(dir.path(), "codex", &[])?;
+    assert_eq!(
+        output["sessions"][0]["files_touched"],
+        json!([
+            "C:/Users/me/preview image.png",
+            "C:/repo/src/lib.rs",
+            "generated.png",
+            "new.rs",
+            "old.rs",
+            "preview image.png",
+            "src/read.rs"
+        ])
+    );
+    assert_eq!(output["stats"]["total_assistant_messages"], 1);
     Ok(())
 }
 

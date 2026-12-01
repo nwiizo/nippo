@@ -13,6 +13,7 @@ fn collect(dir: &Path, extra_args: &[&str]) -> Result<Value> {
         .args(extra_args)
         .env("HOME", dir)
         .env("USERPROFILE", dir)
+        .env("TZ", "UTC")
         .env_remove("CODEX_THREAD_ID")
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .output()?;
@@ -55,6 +56,69 @@ fn assistant() -> Value {
             "usage": {"input_tokens": 100, "output_tokens": 10}
         }
     })
+}
+
+#[test]
+fn split_response_counts_usage_once_and_preserves_each_tool_block() -> Result<()> {
+    let dir = tempdir()?;
+    let mut first = assistant();
+    first["uuid"] = json!("row-1");
+    first["message"]["id"] = json!("response-1");
+    let mut second = first.clone();
+    second["uuid"] = json!("row-2");
+    let mut third = first.clone();
+    third["uuid"] = json!("row-3");
+    third["timestamp"] = json!("2026-10-07T03:02:00Z");
+    let mut summary = user(json!("Rust にする"), None);
+    summary["isCompactSummary"] = json!(true);
+    write_session(
+        dir.path(),
+        "a.jsonl",
+        &[
+            user(json!("作業を始めてください"), None),
+            summary,
+            first.clone(),
+        ],
+    )?;
+    write_session(dir.path(), "b.jsonl", &[first, second, third])?;
+    let output = collect(dir.path(), &[])?;
+    let session = &output["sessions"][0];
+    assert_eq!(session["message_counts"]["assistant"], 1);
+    assert_eq!(session["tool_usage"]["Edit"], 3);
+    assert_eq!(session["total_input_tokens"], 100);
+    assert_eq!(session["total_output_tokens"], 10);
+    assert_eq!(output["stats"]["total_user_messages"], 1);
+    assert_eq!(output["decisions"], json!([]));
+    Ok(())
+}
+
+#[test]
+fn repeated_usage_across_midnight_keeps_only_the_new_increment() -> Result<()> {
+    let dir = tempdir()?;
+    let mut before = assistant();
+    before["message"]["id"] = json!("one-response");
+    before["timestamp"] = json!("2026-10-07T08:59:59.999+09:00");
+    let mut after = before.clone();
+    after["timestamp"] = json!("2026-10-07T00:00:00.001Z");
+    after["message"]["usage"]["output_tokens"] = json!(13);
+    write_session(dir.path(), "before.jsonl", &[before])?;
+    fs::File::options()
+        .write(true)
+        .open(dir.path().join("projects/demo/before.jsonl"))?
+        .set_modified(std::time::SystemTime::UNIX_EPOCH)?;
+    write_session(
+        dir.path(),
+        "after.jsonl",
+        &[user(json!("作業を確認してください"), None), after],
+    )?;
+    let output = collect(dir.path(), &["--from", "2026-10-07", "--to", "2026-10-07"])?;
+    let session = &output["sessions"][0];
+    assert_eq!(session["message_counts"]["assistant"], 0);
+    assert_eq!(session["total_input_tokens"], 0);
+    assert_eq!(session["total_output_tokens"], 3);
+    assert_eq!(session["tool_usage"]["Edit"], 1);
+    assert_eq!(session["time_range"]["start"], "2026-10-07T00:00:00.001Z");
+    Ok(())
 }
 
 #[test]

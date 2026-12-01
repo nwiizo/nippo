@@ -7,8 +7,9 @@
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Seek};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -51,6 +52,7 @@ struct UserEntry {
     #[serde(default)]
     is_meta: Option<bool>,
     is_synthetic: Option<bool>,
+    is_compact_summary: Option<bool>,
     origin: Option<MessageOrigin>,
     message: Option<UserMessage>,
 }
@@ -64,6 +66,7 @@ impl UserEntry {
     fn is_meta(&self) -> bool {
         self.is_meta.unwrap_or(false)
             || self.is_synthetic.unwrap_or(false)
+            || self.is_compact_summary.unwrap_or(false)
             || matches!(
                 self.origin
                     .as_ref()
@@ -112,6 +115,7 @@ enum ContentBlock {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AssistantEntry {
+    uuid: Option<String>,
     timestamp: Option<String>,
     session_id: Option<String>,
     cwd: Option<String>,
@@ -121,6 +125,7 @@ struct AssistantEntry {
 
 #[derive(Deserialize)]
 struct AssistantMessage {
+    id: Option<String>,
     content: Option<Vec<ContentBlock>>,
     usage: Option<TokenUsage>,
 }
@@ -250,8 +255,7 @@ fn extract_tool_info(blocks: &[ContentBlock]) -> (Vec<String>, Vec<String>) {
     (tool_names, file_paths)
 }
 
-/// 1つの JSONL ファイルをパースし、RawSession を返す。
-/// エントリが1件もフィルタを通過しなければ None。
+/// Read activity within the requested period.
 pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<RawSession>> {
     let file = File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
     let reader = BufReader::new(file);
@@ -288,15 +292,13 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
             continue;
         }
 
-        if let Some(ts) = &header.timestamp {
-            if !filter.matches(ts) {
-                continue;
-            }
-        } else {
+        let Some(ts) = &header.timestamp else {
+            continue;
+        };
+        if !filter.matches(ts) {
             continue;
         }
 
-        // 2パス目: フィルタを通過したエントリのみフルデシリアライズ
         let entry: JournalEntry = match serde_json::from_str(&line) {
             Ok(e) => e,
             Err(_) => continue,
@@ -336,6 +338,10 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
                 }
             }
             JournalEntry::Assistant(assistant) => {
+                let Some(msg) = assistant.message else {
+                    continue;
+                };
+                let response_id = msg.id.filter(|id| !id.is_empty());
                 if session_id.is_empty()
                     && let Some(sid) = &assistant.session_id
                 {
@@ -351,24 +357,24 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
                     git_branch = assistant.git_branch.clone();
                 }
 
-                if let Some(msg) = &assistant.message {
-                    let blocks = msg.content.as_deref().unwrap_or(&[]);
-                    let (tool_uses, file_paths) = extract_tool_info(blocks);
-                    let (input_tokens, output_tokens) = msg
-                        .usage
-                        .as_ref()
-                        .map(|u| (u.input_tokens.unwrap_or(0), u.output_tokens.unwrap_or(0)))
-                        .unwrap_or((0, 0));
+                let blocks = msg.content.as_deref().unwrap_or(&[]);
+                let (tool_uses, file_paths) = extract_tool_info(blocks);
+                let (input_tokens, output_tokens) = msg
+                    .usage
+                    .as_ref()
+                    .map(|u| (u.input_tokens.unwrap_or(0), u.output_tokens.unwrap_or(0)))
+                    .unwrap_or((0, 0));
 
-                    assistant_entries.push(ParsedAssistantEntry {
-                        timestamp: assistant.timestamp.unwrap_or_default(),
-                        message_count: 1,
-                        tool_uses,
-                        input_tokens,
-                        output_tokens,
-                        file_paths,
-                    });
-                }
+                assistant_entries.push(ParsedAssistantEntry {
+                    response_id,
+                    record_id: assistant.uuid,
+                    timestamp: assistant.timestamp.unwrap_or_default(),
+                    message_count: 1,
+                    tool_uses,
+                    input_tokens,
+                    output_tokens,
+                    file_paths,
+                });
             }
             JournalEntry::Other => {}
         }
@@ -401,22 +407,129 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
 // ---------------------------------------------------------------------------
 
 /// 全セッションファイルを並列でパースし、フィルタ済みの RawSession を返す
-pub fn collect_sessions(claude_dir: &Path, filter: &DateFilter) -> Result<Vec<RawSession>> {
-    let files = discover_session_files(claude_dir)?;
-
+pub fn collect_sessions(files: &[SessionFile], filter: &DateFilter) -> Vec<RawSession> {
     // ファイルの更新日時で大半をスキップ（mtime プレフィルタ）
     let cutoff = filter.mtime_cutoff();
-    let candidates: Vec<&SessionFile> = files
-        .iter()
-        .filter(|f| cutoff.map(|c| f.mtime >= c).unwrap_or(true))
-        .collect();
-
-    let sessions: Vec<RawSession> = candidates
+    files
         .par_iter()
+        .filter(|f| cutoff.map(|c| f.mtime >= c).unwrap_or(true))
         .filter_map(|sf| parse_session_file(&sf.path, filter).ok().flatten())
-        .collect();
+        .collect()
+}
 
-    Ok(sessions)
+// Only IDs that occur in the report can need a baseline from an older file.
+// None means the response has not been counted yet (zero-token responses count too).
+type ResponseUsage = HashMap<String, Option<(u64, u64)>>;
+
+pub fn account_response_usage(
+    sessions: &mut [RawSession],
+    files: &[SessionFile],
+    filter: &DateFilter,
+) -> Result<()> {
+    let mut usage_by_session = HashMap::new();
+    for session in sessions.iter() {
+        let responses: ResponseUsage = session
+            .assistant_entries
+            .iter()
+            .filter_map(|entry| entry.response_id.clone().map(|id| (id, None)))
+            .collect();
+        if !responses.is_empty() {
+            usage_by_session.insert(session.session_id.clone(), responses);
+        }
+    }
+    if filter.mtime_cutoff().is_some() && !usage_by_session.is_empty() {
+        for file in files {
+            read_prior_usage(&file.path, filter, &mut usage_by_session)?;
+        }
+    }
+    // A session can span files. Attribute its counters after duplicate blocks
+    // have been removed, using only increases over the period's baseline.
+    for session in sessions {
+        let Some(responses) = usage_by_session.get_mut(&session.session_id) else {
+            continue;
+        };
+        for entry in &mut session.assistant_entries {
+            let Some(usage) = entry
+                .response_id
+                .as_ref()
+                .and_then(|id| responses.get_mut(id))
+            else {
+                continue;
+            };
+            entry.message_count = usize::from(usage.is_none());
+            let (input, output) = usage.get_or_insert((0, 0));
+            entry.input_tokens = entry.input_tokens.saturating_sub(*input);
+            entry.output_tokens = entry.output_tokens.saturating_sub(*output);
+            *input += entry.input_tokens;
+            *output += entry.output_tokens;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UsageRow {
+    #[serde(rename = "type")]
+    kind: String,
+    session_id: Option<String>,
+    timestamp: Option<String>,
+    message: Option<UsageMessage>,
+}
+
+#[derive(Deserialize)]
+struct UsageMessage {
+    id: Option<String>,
+    usage: Option<TokenUsage>,
+}
+
+fn read_prior_usage(
+    path: &Path,
+    filter: &DateFilter,
+    sessions: &mut HashMap<String, ResponseUsage>,
+) -> Result<()> {
+    let Ok(file) = File::open(path) else {
+        return Ok(());
+    };
+    let mut reader = BufReader::new(file);
+    let mut session_id = None;
+    for line in (&mut reader).split(b'\n') {
+        if let Ok(row) = serde_json::from_slice::<UsageRow>(&line?)
+            && matches!(row.kind.as_str(), "user" | "assistant")
+            && row.session_id.is_some()
+        {
+            session_id = row.session_id;
+            break;
+        }
+    }
+    let id = session_id.as_deref().or_else(|| path.file_stem()?.to_str());
+    let Some(responses) = id.and_then(|id| sessions.get_mut(id)) else {
+        return Ok(());
+    };
+    reader.rewind()?;
+    for line in reader.split(b'\n') {
+        let Ok(row) = serde_json::from_slice::<UsageRow>(&line?) else {
+            continue;
+        };
+        if row.kind != "assistant"
+            || !row
+                .timestamp
+                .as_deref()
+                .is_some_and(|ts| filter.before_start(ts))
+        {
+            continue;
+        }
+        let Some(msg) = row.message else { continue };
+        let Some(previous) = msg.id.and_then(|id| responses.get_mut(&id)) else {
+            continue;
+        };
+        let (input, output) = previous.get_or_insert((0, 0));
+        if let Some(usage) = msg.usage {
+            *input = (*input).max(usage.input_tokens.unwrap_or(0));
+            *output = (*output).max(usage.output_tokens.unwrap_or(0));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

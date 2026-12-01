@@ -126,6 +126,8 @@ fn collect_from_db(db_path: &Path, filter: &DateFilter) -> Result<Vec<RawSession
                         .expect("session was validated above");
                     let entry_index = session.assistant_entries.len();
                     session.assistant_entries.push(ParsedAssistantEntry {
+                        record_id: None,
+                        response_id: None,
                         timestamp: timestamp.clone(),
                         message_count: 1,
                         tool_uses: Vec::new(),

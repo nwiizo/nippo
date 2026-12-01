@@ -155,6 +155,11 @@ impl DateFilter {
         self.matches_datetime(dt)
     }
 
+    pub fn before_start(&self, timestamp: &str) -> bool {
+        self.from
+            .is_some_and(|from| parse_timestamp(timestamp).is_some_and(|ts| ts < from))
+    }
+
     /// Convert lower bound to SystemTime for file mtime pre-filtering.
     pub fn mtime_cutoff(&self) -> Option<SystemTime> {
         self.from.map(SystemTime::from)
