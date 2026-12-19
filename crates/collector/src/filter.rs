@@ -64,6 +64,9 @@ impl DateFilter {
                     .map_err(|e| anyhow::anyhow!("Invalid --to date '{s}': {e}"))
             })
             .transpose()?;
+        if let (Some(start), Some(end)) = (from, to) {
+            anyhow::ensure!(start <= end, "--from must be on or before --to");
+        }
         if from.is_some() && to.is_none() {
             to = Some(local_date_end(Local::now().date_naive()));
         }
@@ -291,6 +294,13 @@ mod tests {
         .timestamp();
         assert!(filter.matches_unix_seconds(inside));
         assert!(!filter.matches_unix_seconds(outside));
+    }
+
+    #[test]
+    fn rejects_reversed_dates_but_accepts_a_single_day() {
+        let day = Some("2026-03-17");
+        assert!(DateFilter::from_range(day, day).is_ok());
+        assert!(DateFilter::from_range(day, Some("2026-03-16")).is_err());
     }
 
     #[test]
