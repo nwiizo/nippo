@@ -39,8 +39,9 @@ fn write_session(dir: &Path, name: &str, entries: &[Value]) -> Result<()> {
 fn user(text: Value, is_meta: Option<bool>) -> Value {
     let mut entry = json!({
         "type": "user", "sessionId": "s1", "cwd": "/tmp/demo",
-        "timestamp": "2026-10-07T03:00:00Z", "message": {"content": text}
+        "timestamp": "2026-10-07T03:00:00Z", "message": {}
     });
+    entry["message"]["content"] = text;
     if let Some(is_meta) = is_meta {
         entry["isMeta"] = json!(is_meta);
     }

@@ -303,7 +303,7 @@ fn matching_history_does_not_consume_a_synthetic_prompt() -> Result<()> {
     meta["payload"]["internal_chat_message_metadata_passthrough"] = json!({
         "content_item_metadata": [{"provenance": {"type": "harness"}}]
     });
-    let history = [json!({"session_id": "test-thread", "ts": 1788523200, "text": PROMPT})];
+    let history = [json!({"session_id": "test-thread", "ts": 1_788_523_200, "text": PROMPT})];
     let dir = fixture(Some(&history), &[meta, user_message(timestamp, PROMPT)])?;
     let output = collect(dir.path(), "codex", &["--include-prompt-noise"])?;
     assert_eq!(output["stats"]["total_user_messages"], 2);
@@ -353,8 +353,8 @@ fn discovers_codex_without_a_history_file() -> Result<()> {
 #[test]
 fn merges_partial_history_and_rollout_without_double_counting() -> Result<()> {
     let history = [
-        json!({"session_id": "test-thread", "ts": 1788523200_i64, "text": PROMPT}),
-        json!({"session_id": "test-thread", "ts": 1788523260_i64, "text": "history only"}),
+        json!({"session_id": "test-thread", "ts": 1_788_523_200_i64, "text": PROMPT}),
+        json!({"session_id": "test-thread", "ts": 1_788_523_260_i64, "text": "history only"}),
     ];
     let mut entries = rollout();
     entries[0]["timestamp"] = json!("2026-09-04T21:00:01.123+09:00");
@@ -396,8 +396,8 @@ fn merges_partial_history_and_rollout_without_double_counting() -> Result<()> {
 #[test]
 fn matches_repeated_prompts_to_the_nearest_history_entry() -> Result<()> {
     let history = [
-        json!({"session_id": "test-thread", "ts": 1788523380_i64, "text": PROMPT}),
-        json!({"session_id": "test-thread", "ts": 1788523380_i64, "text": PROMPT}),
+        json!({"session_id": "test-thread", "ts": 1_788_523_380_i64, "text": PROMPT}),
+        json!({"session_id": "test-thread", "ts": 1_788_523_380_i64, "text": PROMPT}),
     ];
     let mut entries = rollout();
     entries.push(user_message("2026-09-04T12:03:01.123Z", PROMPT));
@@ -416,7 +416,7 @@ fn matches_repeated_prompts_to_the_nearest_history_entry() -> Result<()> {
 fn compares_full_prompts_before_truncating_output() -> Result<()> {
     let prefix = "あ".repeat(500);
     let history = [json!({
-        "session_id": "test-thread", "ts": 1788523200_i64,
+        "session_id": "test-thread", "ts": 1_788_523_200_i64,
         "text": format!("{prefix} history")
     })];
     let entries = [user_message(
@@ -526,7 +526,7 @@ fn excludes_sessions_without_meaningful_prompts_in_the_period() -> Result<()> {
 
 #[test]
 fn keeps_history_when_rollout_or_metadata_is_missing() -> Result<()> {
-    let history = [json!({"session_id": "test-thread", "ts": 1788523200_i64, "text": PROMPT})];
+    let history = [json!({"session_id": "test-thread", "ts": 1_788_523_200_i64, "text": PROMPT})];
     let dir = fixture(Some(&history), &[])?;
     fs::remove_file(dir.path().join("rollout.jsonl"))?;
     let output = collect(dir.path(), "codex", &[])?;

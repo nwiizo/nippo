@@ -116,9 +116,8 @@ fn collect_rollout_entries(
     rollout_path: &Path,
     filter: &DateFilter,
 ) -> (Vec<ParsedUserEntry>, Vec<ParsedAssistantEntry>) {
-    let file = match File::open(rollout_path) {
-        Ok(file) => file,
-        Err(_) => return (Vec::new(), Vec::new()),
+    let Ok(file) = File::open(rollout_path) else {
+        return (Vec::new(), Vec::new());
     };
     let reader = BufReader::new(file);
     let mut user_entries = Vec::new();
@@ -127,18 +126,16 @@ fn collect_rollout_entries(
     let mut own_history_start = None;
 
     for line in reader.lines() {
-        let line = match line {
-            Ok(value) => value,
-            Err(_) => continue,
+        let Ok(line) = line else {
+            continue;
         };
 
         if line.trim().is_empty() {
             continue;
         }
 
-        let value: Value = match serde_json::from_str(&line) {
-            Ok(value) => value,
-            Err(_) => continue,
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
         };
 
         let Some(timestamp) = value.get("timestamp").and_then(Value::as_str) else {
@@ -468,18 +465,16 @@ fn collect_history_entries(
     let mut grouped_entries: HashMap<String, Vec<ParsedUserEntry>> = HashMap::new();
 
     for line in reader.lines() {
-        let line = match line {
-            Ok(value) => value,
-            Err(_) => continue,
+        let Ok(line) = line else {
+            continue;
         };
 
         if line.trim().is_empty() {
             continue;
         }
 
-        let entry: HistoryEntry = match serde_json::from_str(&line) {
-            Ok(value) => value,
-            Err(_) => continue,
+        let Ok(entry) = serde_json::from_str::<HistoryEntry>(&line) else {
+            continue;
         };
 
         let trimmed = entry.text.trim();
@@ -543,11 +538,10 @@ pub fn collect_sessions(codex_dir: &Path, filter: &DateFilter) -> Result<Vec<Raw
         .into_iter()
         .filter_map(|(session_id, mut user_entries)| {
             let meta = thread_metadata.get(&session_id);
-            let project_path = meta.map(|value| value.cwd.clone()).unwrap_or_default();
+            let project_path = meta.map_or_default(|value| value.cwd.clone());
             let (rollout_user_entries, assistant_entries) = meta
                 .and_then(|value| value.rollout_path.as_deref())
-                .map(|path| collect_rollout_entries(path, filter))
-                .unwrap_or_default();
+                .map_or_default(|path| collect_rollout_entries(path, filter));
             merge_rollout_user_entries(&mut user_entries, rollout_user_entries);
             if user_entries.is_empty() {
                 return None;
@@ -577,13 +571,11 @@ pub fn collect_sessions(codex_dir: &Path, filter: &DateFilter) -> Result<Vec<Raw
         let left = a
             .user_entries
             .last()
-            .map(|entry| entry.timestamp.as_str())
-            .unwrap_or_default();
+            .map_or_default(|entry| entry.timestamp.as_str());
         let right = b
             .user_entries
             .last()
-            .map(|entry| entry.timestamp.as_str())
-            .unwrap_or_default();
+            .map_or_default(|entry| entry.timestamp.as_str());
         right.cmp(left)
     });
 

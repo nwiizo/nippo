@@ -90,7 +90,7 @@ impl StreakTracker {
 
         match self.last_count {
             None => {
-                self.nondecreasing_streak = if new_rules > 0 { 1 } else { 0 };
+                self.nondecreasing_streak = u32::from(new_rules > 0);
             }
             Some(prev) => {
                 if new_rules >= prev && new_rules > 0 {
@@ -309,8 +309,8 @@ pub(crate) fn parse_unclear_points(md: &str) -> Vec<UnclearPoint> {
 /// to the next heading at the same-or-shallower depth, or end of document.
 ///
 /// The heading match is line-anchored (the prefix must sit at the start of a
-/// line) and the terminating scan is fence-aware: a `#` line inside a ```` ```
-/// ```` fenced code block does not close the section.
+/// line) and the terminating scan is fence-aware: a `#` line inside a fenced
+/// code block does not close the section.
 fn extract_section<'a>(md: &'a str, heading: &str) -> Option<&'a str> {
     for depth in [3usize, 2] {
         let prefix = "#".repeat(depth) + " " + heading;
@@ -358,7 +358,7 @@ fn find_line_anchored(haystack: &str, needle: &str) -> Option<usize> {
 }
 
 /// Classify the points of one report against the cumulative `known` set,
-/// returning (new_rule_keys, reseen_rule_keys). Deduplicated and sorted.
+/// returning (`new_rule_keys`, `reseen_rule_keys`). Deduplicated and sorted.
 /// When a point's `rule` is empty the raw `issue` text is used as the dedup key.
 pub(crate) fn classify(
     points: &[UnclearPoint],
@@ -532,8 +532,11 @@ mod tests {
         ReportEntry {
             report: "r.md".into(),
             date: None,
-            new_rules: new.iter().map(|s| s.to_string()).collect(),
-            reseen_rules: reseen.iter().map(|s| s.to_string()).collect(),
+            new_rules: new.iter().map(std::string::ToString::to_string).collect(),
+            reseen_rules: reseen
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect(),
             points: Vec::new(),
         }
     }
@@ -648,7 +651,7 @@ mod tests {
         Ok(())
     }
 
-    const SAMPLE_REPORT: &str = r#"# 日報 2026年05月11日
+    const SAMPLE_REPORT: &str = r"# 日報 2026年05月11日
 
 ## 今日の作業
 
@@ -665,7 +668,7 @@ mod tests {
   General Fix Rule: integration tests は `serial_test` で直列化する
 
 ## 統計
-"#;
+";
 
     #[test]
     fn parses_structured_unclear_points() {

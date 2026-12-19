@@ -1,3 +1,15 @@
 [workspace]
 members = ["crates/collector"]
 resolver = "2"
+
+# CI runs clippy with -D warnings, so every warning here blocks a merge.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Project rule: handle errors with anyhow::Result and `?` instead of unwrap.
+unwrap_used = "warn"
+# Collectors and report builders are long sequential passes over one record
+# type; splitting them by line count alone scatters a single data flow.
+too_many_lines = "allow"
