@@ -379,3 +379,20 @@ fn split_command_and_subagent_records_stay_one_session() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn prompt_stats_count_characters_not_bytes() -> Result<()> {
+    let dir = tempdir()?;
+    let mut long = user(json!("a".repeat(30)), None);
+    long["timestamp"] = json!("2026-10-07T03:02:00Z");
+    write_session(
+        dir.path(),
+        "session.jsonl",
+        &[user(json!("日本語のプロンプトを短く書く"), None), long],
+    )?;
+    let stats = &collect(dir.path(), &[])?["stats"]["prompt_stats"];
+    assert_eq!(stats["total_prompts"], 2);
+    assert_eq!(stats["short_prompts"], 1);
+    assert_eq!(stats["avg_length"], 22);
+    Ok(())
+}
