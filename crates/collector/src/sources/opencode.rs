@@ -7,7 +7,7 @@
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use crate::filter::DateFilter;
 use crate::session::{ParsedAssistantEntry, ParsedUserEntry, RawSession};
 
-use super::{extract_project_from_cwd, truncate_prompt};
+use super::{extract_project_from_cwd, open_sqlite_read_only, truncate_prompt};
 
 /// opencode が使う可能性のある DB ファイル名を優先度順に並べる。
 /// prod は `opencode.db`、dev build は `opencode-dev.db`。
@@ -52,8 +52,7 @@ pub fn collect_sessions(opencode_dir: &Path, filter: &DateFilter) -> Result<Vec<
 }
 
 fn collect_from_db(db_path: &Path, filter: &DateFilter) -> Result<Vec<RawSession>> {
-    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .with_context(|| format!("Failed to open {}", db_path.display()))?;
+    let conn = open_sqlite_read_only(db_path)?;
 
     let project_worktree = load_project_worktree(&conn)?;
     let session_meta = load_session_meta(&conn, &project_worktree)?;

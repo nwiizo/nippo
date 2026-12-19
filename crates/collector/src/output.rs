@@ -32,6 +32,8 @@ pub struct CollectorOutput {
 
 #[derive(Serialize)]
 pub struct OutputMeta {
+    /// 出力を生成した nippo の版。古いバイナリによる報告を見分けるために残す
+    pub nippo_version: &'static str,
     pub generated_at: String,
     pub filter_label: String,
     pub period: OutputPeriod,
@@ -234,6 +236,7 @@ pub fn build_output(
 
     CollectorOutput {
         meta: OutputMeta {
+            nippo_version: env!("CARGO_PKG_VERSION"),
             generated_at: chrono::Utc::now().to_rfc3339(),
             filter_label: filter_label.to_string(),
             period,

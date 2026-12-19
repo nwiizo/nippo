@@ -106,6 +106,24 @@ fn collects_rollout_session_with_empty_history() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn reads_wal_state_after_codex_closed_it() -> Result<()> {
+    let dir = fixture(Some(&[]), &rollout())?;
+    // Closing the last connection removes -wal/-shm but keeps the file in WAL
+    // mode, which a plain read-only connection cannot open.
+    Connection::open(dir.path().join("state_5.sqlite"))?.pragma_update(
+        None,
+        "journal_mode",
+        "WAL",
+    )?;
+    assert!(!dir.path().join("state_5.sqlite-shm").exists());
+
+    let output = collect(dir.path(), "codex", &[])?;
+
+    assert_eq!(output["sessions"][0]["session_id"], "test-thread");
+    Ok(())
+}
+
 fn usage_event(
     timestamp: &str,
     modern: bool,
