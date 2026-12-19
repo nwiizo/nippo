@@ -340,7 +340,7 @@ Claude Code 組み込みの `/insights` は、設定やフックなど Claude Co
 - [`crates/collector/src/main.rs`](crates/collector/src/main.rs): CLI と source 選択
 - [`crates/collector/src/filter.rs`](crates/collector/src/filter.rs): 日付・期間フィルタ
 - [`crates/collector/src/session.rs`](crates/collector/src/session.rs): source 共通のセッション表現
-- [`crates/collector/src/output.rs`](crates/collector/src/output.rs): JSON と summary の生成
+- [`crates/collector/src/output/`](crates/collector/src/output/): JSON と summary の生成。判断候補・集中度・統計・要約表示をファイルごとに分ける
 - [`crates/collector/src/sources/`](crates/collector/src/sources/): 履歴パーサ
 - [`.claude/skills/nippo/SKILL.md`](.claude/skills/nippo/SKILL.md): Claude Code 用 skill
 - [`.agents/skills/nippo/SKILL.md`](.agents/skills/nippo/SKILL.md): Codex 用 skill

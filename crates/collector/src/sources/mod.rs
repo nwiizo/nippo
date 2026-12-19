@@ -55,8 +55,8 @@ pub(super) fn truncate_prompt(text: &str) -> String {
 }
 
 pub(super) fn extract_project_from_cwd(cwd: &str) -> String {
-    Path::new(cwd)
-        .file_name()
-        .map(|value| value.to_string_lossy().to_string())
-        .unwrap_or_else(|| cwd.to_string())
+    Path::new(cwd).file_name().map_or_else(
+        || cwd.to_string(),
+        |value| value.to_string_lossy().to_string(),
+    )
 }

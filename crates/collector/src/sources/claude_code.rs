@@ -107,7 +107,7 @@ enum ContentBlock {
         name: Option<String>,
         input: Option<serde_json::Value>,
     },
-    /// tool_result, thinking 等は中身を使わない
+    /// `tool_result`, thinking 等は中身を使わない
     #[serde(other)]
     Unknown,
 }
@@ -176,13 +176,11 @@ pub fn discover_session_files(claude_dir: &Path) -> Result<Vec<SessionFile>> {
     let mut files = Vec::new();
 
     for entry in glob::glob(&pattern).context("Failed to read glob pattern")? {
-        let path = match entry {
-            Ok(p) => p,
-            Err(_) => continue,
+        let Ok(path) = entry else {
+            continue;
         };
-        let metadata = match fs::metadata(&path) {
-            Ok(m) => m,
-            Err(_) => continue,
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
         };
         if !metadata.is_file() {
             continue;
@@ -256,6 +254,34 @@ fn extract_tool_info(blocks: &[ContentBlock]) -> (Vec<String>, Vec<String>) {
     (tool_names, file_paths)
 }
 
+/// 期間内の記録から最初に見つかったセッションの属性。
+#[derive(Default)]
+struct SessionAttributes {
+    session_id: String,
+    project: String,
+    project_path: String,
+    git_branch: Option<String>,
+}
+
+impl SessionAttributes {
+    fn observe(&mut self, session_id: Option<&str>, cwd: Option<&str>, git_branch: Option<&str>) {
+        if self.session_id.is_empty()
+            && let Some(session_id) = session_id
+        {
+            self.session_id = session_id.to_string();
+        }
+        if self.project.is_empty()
+            && let Some(cwd) = cwd
+        {
+            self.project = extract_project_from_cwd(cwd);
+            self.project_path = cwd.to_string();
+        }
+        if self.git_branch.is_none() {
+            self.git_branch = git_branch.map(str::to_string);
+        }
+    }
+}
+
 /// Read activity within the requested period.
 pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<RawSession>> {
     let file = File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
@@ -263,15 +289,11 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
 
     let mut user_entries = Vec::new();
     let mut assistant_entries = Vec::new();
-    let mut session_id = String::new();
-    let mut project = String::new();
-    let mut project_path = String::new();
-    let mut git_branch: Option<String> = None;
+    let mut attributes = SessionAttributes::default();
 
     for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => continue,
+        let Ok(line) = line else {
+            continue;
         };
 
         if line.trim().is_empty() {
@@ -279,9 +301,8 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
         }
 
         // 1パス目: type と timestamp だけ確認してフィルタ
-        let header: EntryHeader = match serde_json::from_str(&line) {
-            Ok(h) => h,
-            Err(_) => continue,
+        let Ok(header) = serde_json::from_str::<EntryHeader>(&line) else {
+            continue;
         };
 
         let entry_type = match &header.entry_type {
@@ -300,9 +321,8 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
             continue;
         }
 
-        let entry: JournalEntry = match serde_json::from_str(&line) {
-            Ok(e) => e,
-            Err(_) => continue,
+        let Ok(entry) = serde_json::from_str::<JournalEntry>(&line) else {
+            continue;
         };
 
         match entry {
@@ -313,20 +333,11 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
                     continue;
                 }
 
-                if session_id.is_empty()
-                    && let Some(sid) = &user.session_id
-                {
-                    session_id = sid.clone();
-                }
-                if project.is_empty()
-                    && let Some(cwd) = &user.cwd
-                {
-                    project = extract_project_from_cwd(cwd);
-                    project_path = cwd.clone();
-                }
-                if git_branch.is_none() {
-                    git_branch = user.git_branch.clone();
-                }
+                attributes.observe(
+                    user.session_id.as_deref(),
+                    user.cwd.as_deref(),
+                    user.git_branch.as_deref(),
+                );
 
                 if let Some(msg) = &user.message
                     && let Some(text) = extract_user_text(&msg.content)
@@ -349,28 +360,17 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
                     continue;
                 };
                 let response_id = msg.id.filter(|id| !id.is_empty());
-                if session_id.is_empty()
-                    && let Some(sid) = &assistant.session_id
-                {
-                    session_id = sid.clone();
-                }
-                if project.is_empty()
-                    && let Some(cwd) = &assistant.cwd
-                {
-                    project = extract_project_from_cwd(cwd);
-                    project_path = cwd.clone();
-                }
-                if git_branch.is_none() {
-                    git_branch = assistant.git_branch.clone();
-                }
+                attributes.observe(
+                    assistant.session_id.as_deref(),
+                    assistant.cwd.as_deref(),
+                    assistant.git_branch.as_deref(),
+                );
 
                 let blocks = msg.content.as_deref().unwrap_or(&[]);
                 let (tool_uses, file_paths) = extract_tool_info(blocks);
-                let (input_tokens, output_tokens) = msg
-                    .usage
-                    .as_ref()
-                    .map(|u| (u.input_tokens.unwrap_or(0), u.output_tokens.unwrap_or(0)))
-                    .unwrap_or((0, 0));
+                let (input_tokens, output_tokens) = msg.usage.as_ref().map_or((0, 0), |u| {
+                    (u.input_tokens.unwrap_or(0), u.output_tokens.unwrap_or(0))
+                });
 
                 assistant_entries.push(ParsedAssistantEntry {
                     response_id,
@@ -392,11 +392,16 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
     }
 
     // ファイル名をセッションIDのフォールバックに使う
+    let SessionAttributes {
+        mut session_id,
+        project,
+        project_path,
+        git_branch,
+    } = attributes;
     if session_id.is_empty() {
         session_id = path
             .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
+            .map_or_default(|s| s.to_string_lossy().to_string());
     }
 
     Ok(Some(RawSession {
@@ -413,13 +418,13 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
 // 並列収集
 // ---------------------------------------------------------------------------
 
-/// 全セッションファイルを並列でパースし、フィルタ済みの RawSession を返す
+/// 全セッションファイルを並列でパースし、フィルタ済みの `RawSession` を返す
 pub fn collect_sessions(files: &[SessionFile], filter: &DateFilter) -> Vec<RawSession> {
     // ファイルの更新日時で大半をスキップ（mtime プレフィルタ）
     let cutoff = filter.mtime_cutoff();
     files
         .par_iter()
-        .filter(|f| cutoff.map(|c| f.mtime >= c).unwrap_or(true))
+        .filter(|f| cutoff.is_none_or(|c| f.mtime >= c))
         .filter_map(|sf| parse_session_file(&sf.path, filter).ok().flatten())
         .collect()
 }

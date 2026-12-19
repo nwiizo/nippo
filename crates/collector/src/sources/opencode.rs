@@ -111,9 +111,8 @@ fn collect_from_db(db_path: &Path, filter: &DateFilter) -> Result<Vec<RawSession
             let Some(timestamp) = unix_ms_to_rfc3339(time_created_ms) else {
                 continue;
             };
-            let data: Value = match serde_json::from_str(&data_json) {
-                Ok(value) => value,
-                Err(_) => continue,
+            let Ok(data) = serde_json::from_str::<Value>(&data_json) else {
+                continue;
             };
             let role = data.get("role").and_then(Value::as_str).unwrap_or("");
 
@@ -164,7 +163,6 @@ fn collect_from_db(db_path: &Path, filter: &DateFilter) -> Result<Vec<RawSession
                     // Unknown roles (e.g. system, tool) are not counted as
                     // user turns; their parts are ignored so summary stats
                     // stay accurate.
-                    continue;
                 }
             }
         }
@@ -188,9 +186,8 @@ fn collect_from_db(db_path: &Path, filter: &DateFilter) -> Result<Vec<RawSession
             let Some(index_entry) = message_index.get(&message_id) else {
                 continue;
             };
-            let data: Value = match serde_json::from_str(&data_json) {
-                Ok(value) => value,
-                Err(_) => continue,
+            let Ok(data) = serde_json::from_str::<Value>(&data_json) else {
+                continue;
             };
             let Some(session) = sessions.get_mut(&index_entry.session_id) else {
                 continue;
@@ -253,7 +250,7 @@ fn collect_from_db(db_path: &Path, filter: &DateFilter) -> Result<Vec<RawSession
         session
             .user_entries
             .sort_by(|left, right| left.timestamp.cmp(&right.timestamp));
-        for entry in session.assistant_entries.iter_mut() {
+        for entry in &mut session.assistant_entries {
             entry.file_paths.sort();
             entry.file_paths.dedup();
         }
@@ -266,13 +263,11 @@ fn collect_from_db(db_path: &Path, filter: &DateFilter) -> Result<Vec<RawSession
         let left = a
             .user_entries
             .last()
-            .map(|entry| entry.timestamp.as_str())
-            .unwrap_or_default();
+            .map_or_default(|entry| entry.timestamp.as_str());
         let right = b
             .user_entries
             .last()
-            .map(|entry| entry.timestamp.as_str())
-            .unwrap_or_default();
+            .map_or_default(|entry| entry.timestamp.as_str());
         right.cmp(left)
     });
 
@@ -361,7 +356,7 @@ fn load_session_meta(
 
 fn unix_ms_to_rfc3339(timestamp_ms: i64) -> Option<String> {
     let seconds = timestamp_ms.div_euclid(1_000);
-    let nanos = (timestamp_ms.rem_euclid(1_000) * 1_000_000) as u32;
+    let nanos = u32::try_from(timestamp_ms.rem_euclid(1_000) * 1_000_000).ok()?;
     DateTime::<Utc>::from_timestamp(seconds, nanos).map(|dt| dt.to_rfc3339())
 }
 
@@ -379,9 +374,8 @@ fn extract_tokens(message_data: &Value) -> (u64, u64) {
 }
 
 fn extract_file_paths(tool_name: &str, part_data: &Value) -> Vec<String> {
-    let input = match part_data.get("state").and_then(|value| value.get("input")) {
-        Some(value) => value,
-        None => return Vec::new(),
+    let Some(input) = part_data.get("state").and_then(|value| value.get("input")) else {
+        return Vec::new();
     };
 
     let mut paths = Vec::new();
@@ -882,7 +876,8 @@ mod tests {
     #[test]
     fn discover_history_files_errors_when_missing() {
         let dir = tempdir().expect("tempdir");
-        let err = discover_history_files(dir.path()).unwrap_err();
+        let err =
+            discover_history_files(dir.path()).expect_err("an empty directory has no history");
         assert!(err.to_string().contains("opencode の履歴データ"));
     }
 }

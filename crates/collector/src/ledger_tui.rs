@@ -151,8 +151,8 @@ fn draw_reports(frame: &mut Frame, area: Rect, outcome: &RebuildOutcome, selecte
         .highlight_style(Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD))
         .highlight_symbol("▶ ");
     let mut state = ListState::default();
-    let last = outcome.ledger.reports.len().saturating_sub(1);
-    state.select(Some(selected.min(last)));
+    let last_index = outcome.ledger.reports.len().saturating_sub(1);
+    state.select(Some(selected.min(last_index)));
     frame.render_stateful_widget(list, area, &mut state);
 }
 

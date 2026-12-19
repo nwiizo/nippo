@@ -53,7 +53,7 @@ impl DateFilter {
             .map(|s| {
                 NaiveDate::parse_from_str(s, "%Y-%m-%d")
                     .map(local_date_start)
-                    .map_err(|e| anyhow::anyhow!("Invalid --from date '{}': {}", s, e))
+                    .map_err(|e| anyhow::anyhow!("Invalid --from date '{s}': {e}"))
             })
             .transpose()?;
 
@@ -61,7 +61,7 @@ impl DateFilter {
             .map(|s| {
                 NaiveDate::parse_from_str(s, "%Y-%m-%d")
                     .map(local_date_end)
-                    .map_err(|e| anyhow::anyhow!("Invalid --to date '{}': {}", s, e))
+                    .map_err(|e| anyhow::anyhow!("Invalid --to date '{s}': {e}"))
             })
             .transpose()?;
         if from.is_some() && to.is_none() {
@@ -137,9 +137,9 @@ impl DateFilter {
 
     /// Check if a timestamp string passes the filter.
     pub fn matches(&self, timestamp: &str) -> bool {
-        let dt = match parse_timestamp(timestamp) {
-            Some(d) => d,
-            None => return true, // don't drop data silently
+        // Keep records with unreadable timestamps instead of dropping data silently.
+        let Some(dt) = parse_timestamp(timestamp) else {
+            return true;
         };
 
         self.matches_datetime(dt)
@@ -147,9 +147,8 @@ impl DateFilter {
 
     /// Check if a Unix timestamp (seconds) passes the filter.
     pub fn matches_unix_seconds(&self, timestamp: i64) -> bool {
-        let dt = match DateTime::from_timestamp(timestamp, 0) {
-            Some(dt) => dt,
-            None => return true, // don't drop data silently
+        let Some(dt) = DateTime::from_timestamp(timestamp, 0) else {
+            return true;
         };
 
         self.matches_datetime(dt)
@@ -160,7 +159,7 @@ impl DateFilter {
             .is_some_and(|from| parse_timestamp(timestamp).is_some_and(|ts| ts < from))
     }
 
-    /// Convert lower bound to SystemTime for file mtime pre-filtering.
+    /// Convert lower bound to `SystemTime` for file mtime pre-filtering.
     pub fn mtime_cutoff(&self) -> Option<SystemTime> {
         self.from.map(SystemTime::from)
     }
@@ -346,7 +345,7 @@ mod tests {
             filter.local_date_bounds(),
             (Some(today.clone()), Some(today))
         );
-        assert!(!local_timezone_name().is_empty());
+        assert_ne!(local_timezone_name(), "");
     }
 
     #[test]

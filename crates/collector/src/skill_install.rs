@@ -366,8 +366,8 @@ mod tests {
 
     #[test]
     fn embedded_assets_are_not_empty() {
-        assert!(!CLAUDE_SKILL.trim().is_empty());
-        assert!(!CODEX_SKILL.trim().is_empty());
+        assert_ne!(CLAUDE_SKILL.trim(), "");
+        assert_ne!(CODEX_SKILL.trim(), "");
         for asset in SHARED_ASSETS {
             assert!(
                 !asset.contents.trim().is_empty(),
@@ -410,12 +410,7 @@ mod tests {
             .context("skill frontmatter")?;
         let metadata: serde_yaml::Value = serde_yaml::from_str(frontmatter)?;
         assert_eq!(metadata["name"].as_str(), Some("nippo"));
-        assert!(
-            !metadata["description"]
-                .as_str()
-                .context("description")?
-                .is_empty()
-        );
+        assert_ne!(metadata["description"].as_str().context("description")?, "");
         // Validate the installed links rather than just the embedded byte strings.
         for section in skill.split("](").skip(1) {
             let target = section.split_once(')').context("markdown link")?.0;

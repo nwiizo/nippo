@@ -233,7 +233,7 @@ pub(crate) fn latest_timestamp(session: &RawSession) -> &str {
         .unwrap_or_default()
 }
 
-/// RawSession から出力用の SessionSummary を構築する
+/// `RawSession` から出力用の `SessionSummary` を構築する
 pub fn summarize_session(session: &RawSession) -> SessionSummary {
     let mut tool_usage: HashMap<String, u32> = HashMap::new();
     let mut total_input_tokens: u64 = 0;
@@ -275,11 +275,11 @@ pub fn summarize_session(session: &RawSession) -> SessionSummary {
     for entry in &session.assistant_entries {
         timestamps.push(&entry.timestamp);
     }
-    timestamps.sort();
+    timestamps.sort_unstable();
 
     let time_range = DateRange {
-        start: timestamps.first().map(|value| value.to_string()),
-        end: timestamps.last().map(|value| value.to_string()),
+        start: timestamps.first().map(std::string::ToString::to_string),
+        end: timestamps.last().map(std::string::ToString::to_string),
     };
 
     SessionSummary {

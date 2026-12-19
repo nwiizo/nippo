@@ -14,12 +14,13 @@ cargo install --path crates/collector                     # ローカルイン�
 
 - Rust edition 2024。最低対応版は Rust 1.100。開発には `rust-toolchain.toml` のツールチェーンを使う
 - `.unwrap()` は使わない。`anyhow::Result` + `?` で処理する
+- lint は `Cargo.toml` の `[workspace.lints]` で管理する（clippy pedantic を警告、`unwrap_used` を警告）。CI は `-D warnings` で失敗させる
 
 ## 変更時の注意
 
 ### Rust バイナリを変更するとき
 - `crates/collector/src/` 以下を編集
-- `main.rs`: CLI 引数・source 選択、`filter.rs`: 日付フィルタ、`output.rs`: JSON/summary 出力、`session.rs`: 共通セッション表現、`ledger.rs`: Unclear points の累積台帳・収束/発散判定、`ledger_tui.rs`: ratatui ダッシュボード（`tui` feature、読み取り専用）、`sources/claude_code.rs`: Claude JSONL パーサ、`sources/codex.rs`: Codex 履歴パーサ
+- `main.rs`: CLI 引数・source 選択、`filter.rs`: 日付フィルタ、`output/`: JSON/summary 出力（decisions・focus・stats・summary に分割）、`session.rs`: 共通セッション表現、`ledger.rs`: Unclear points の累積台帳・収束/発散判定、`ledger_tui.rs`: ratatui ダッシュボード（`tui` feature、読み取り専用）、`sources/claude_code.rs`: Claude JSONL パーサ、`sources/codex.rs`: Codex 履歴パーサ、`sources/remote_envelope.rs`: リモートセッションの封筒の展開
 - 変更後は `cargo fmt && cargo clippy -- -D warnings && cargo test` を実行
 
 ### スキルを変更するとき

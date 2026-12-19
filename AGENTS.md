@@ -19,12 +19,14 @@ cargo test -p nippo
 
 - Rust edition 2024、Rust 1.100+ 前提
 - `.unwrap()` は避け、`anyhow::Result` と `?` を使う
+- lint は `Cargo.toml` の `[workspace.lints]` で管理する（clippy pedantic を警告、`unwrap_used` を警告）
 
 ## Change Map
 
 - `crates/collector/src/main.rs`: CLI、source 選択、auto 判定
 - `crates/collector/src/filter.rs`: 日付・期間フィルタ
-- `crates/collector/src/output.rs`: JSON / summary 出力、decision 抽出
+- `crates/collector/src/output/`: JSON 出力（`mod.rs`）、decision 抽出（`decisions.rs`）、集中度（`focus.rs`）、統計（`stats.rs`）、summary（`summary.rs`）
+- `crates/collector/src/sources/remote_envelope.rs`: claude.ai リモートセッションの封筒から本人の発言を取り出す
 - `crates/collector/src/session.rs`: source 共通のセッション表現
 - `crates/collector/src/sources/claude_code.rs`: Claude Code パーサ
 - `crates/collector/src/sources/codex.rs`: Codex 履歴パーサ

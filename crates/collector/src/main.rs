@@ -155,11 +155,11 @@ enum Commands {
         #[arg(long, value_enum, default_value = "auto")]
         source: DataSource,
 
-        /// Claude data directory (default: CLAUDE_CONFIG_DIR or ~/.claude)
+        /// Claude data directory (default: `CLAUDE_CONFIG_DIR` or ~/.claude)
         #[arg(long)]
         claude_dir: Option<PathBuf>,
 
-        /// Codex data directory (default: CODEX_HOME or ~/.codex)
+        /// Codex data directory (default: `CODEX_HOME` or ~/.codex)
         #[arg(long)]
         codex_dir: Option<PathBuf>,
 
@@ -182,7 +182,7 @@ enum Commands {
         #[arg(long, default_value = "reports")]
         reports_dir: PathBuf,
 
-        /// Output ledger path (default: <reports_dir>/ledger.yaml)
+        /// Output ledger path (default: <`reports_dir>/ledger.yaml`)
         #[arg(long)]
         out: Option<PathBuf>,
 
