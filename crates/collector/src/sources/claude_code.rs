@@ -13,6 +13,7 @@ use std::io::{BufRead, BufReader, Seek};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use super::remote_envelope::{self, Envelope};
 use super::{extract_project_from_cwd, truncate_prompt};
 use crate::filter::DateFilter;
 use crate::session::{ParsedAssistantEntry, ParsedUserEntry, RawSession};
@@ -197,7 +198,7 @@ pub fn discover_session_files(claude_dir: &Path) -> Result<Vec<SessionFile>> {
 // JSONL パース
 // ---------------------------------------------------------------------------
 
-/// ユーザーメッセージからテキスト部分を抽出する
+/// ユーザーメッセージからテキスト部分を抽出する。封筒を開く前に切り詰めないよう、全文を返す
 fn extract_user_text(content: &MessageContent) -> Option<String> {
     match content {
         MessageContent::Text(s) => {
@@ -205,7 +206,7 @@ fn extract_user_text(content: &MessageContent) -> Option<String> {
             if trimmed.is_empty() {
                 None
             } else {
-                Some(truncate_prompt(trimmed))
+                Some(trimmed.to_string())
             }
         }
         MessageContent::Blocks(blocks) => {
@@ -219,7 +220,7 @@ fn extract_user_text(content: &MessageContent) -> Option<String> {
             if texts.is_empty() {
                 None
             } else {
-                Some(truncate_prompt(&texts.join("\n")))
+                Some(texts.join("\n"))
             }
         }
     }
@@ -330,9 +331,15 @@ pub fn parse_session_file(path: &Path, filter: &DateFilter) -> Result<Option<Raw
                 if let Some(msg) = &user.message
                     && let Some(text) = extract_user_text(&msg.content)
                 {
+                    // 封筒内の帰属は行全体の由来より具体的なので、そちらを優先する
+                    let (text, is_meta) = match remote_envelope::unwrap(&text) {
+                        Some(Envelope::Human(words)) => (words, false),
+                        Some(Envelope::AgentOnly) => (text, true),
+                        None => (text, is_meta),
+                    };
                     user_entries.push(ParsedUserEntry {
                         timestamp: user.timestamp.unwrap_or_default(),
-                        text,
+                        text: truncate_prompt(&text),
                         is_meta,
                     });
                 }

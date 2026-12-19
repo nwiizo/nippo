@@ -104,6 +104,12 @@ user メッセージの content は `string`（単純テキスト）または `a
 印がない旧形式、`human` / `channel` / 未知の origin は、本文の定型ノイズ判定を適用する。
 `isSidechain: true` の user 行は従来どおり読み飛ばし、このオプションの対象にはしない。
 
+claude.ai のプロジェクト連携で動くリモートセッションでは、本人の発言が `<relay>` / `<wake>` の
+封筒に包まれて記録される。`<relay>` は `author="user"` の `<cited>`、`<wake>` は `from="human"` の
+`<message>` の本文だけを本人の発言として扱い、行の由来の印より優先する。コーディネータの
+`<note>` や `author="coordinator"` の引用は除く。本人の発言を含まない封筒は自動挿入分として
+扱い、閉じタグがないなど想定外の形の場合は原文と元の判定をそのまま使う。
+
 ## Codex の保存場所
 
 ```
@@ -127,6 +133,8 @@ Codex の `history.persistence` や `history.max_bytes` により history が欠
 SQLite に登録された rollout のユーザー発言は収集できる。
 `config.toml` の `sqlite_home` は自動解決しないため、DB を別の場所へ移した構成では
 現在の収集範囲が history に限られることがある。SQLite は読み取り専用で開く。
+Codex や opencode が終了した後の WAL モードの DB は、読み取り専用の接続では開けない。
+`-wal` ファイルがない場合は全データが本体にあるため、変更されない DB として開き直す。
 
 ## Codex history.jsonl エントリ
 
@@ -275,6 +283,7 @@ nippo collect [OPTIONS]
 
 日付境界は実行環境のローカルタイムゾーン基準。`--days 1` は「今日」、`--days 7` は「今日を含む過去7日」を意味する。
 
+`meta.nippo_version` は出力を生成した nippo の版を返す。
 JSON の `meta.period.from` と `meta.period.to` は指定した日付範囲の両端を含む。
 `meta.period.timezone` は境界の基準になった IANA タイムゾーン名を返し、OS から名前を
 取得できない場合は UTC オフセットを返す。`--days 0` では両端が `null` になる。

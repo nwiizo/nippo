@@ -35,13 +35,13 @@ jobs:
         run: cargo test --locked --all-features
 
   msrv:
-    name: Rust 1.89
+    name: Rust 1.100 (MSRV)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.89.0
+      - uses: dtolnay/rust-toolchain@1.100.0
       - name: Check minimum supported Rust version
-        run: cargo +1.89.0 check --locked --all-targets --all-features
+        run: cargo +1.100.0 check --locked --all-targets --all-features
 
   fmt:
     name: Format

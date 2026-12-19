@@ -6,7 +6,7 @@
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use crate::filter::DateFilter;
 use crate::session::{ParsedAssistantEntry, ParsedUserEntry, RawSession, deduplicate_user_entries};
 
-use super::{extract_project_from_cwd, truncate_prompt};
+use super::{extract_project_from_cwd, open_sqlite_read_only, truncate_prompt};
 
 #[derive(Deserialize)]
 struct HistoryEntry {
@@ -55,8 +55,7 @@ fn load_thread_metadata(state_path: &Path) -> Result<HashMap<String, ThreadMeta>
         return Ok(HashMap::new());
     }
 
-    let conn = Connection::open_with_flags(state_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .with_context(|| format!("Failed to open {}", state_path.display()))?;
+    let conn = open_sqlite_read_only(state_path)?;
     let columns = thread_columns(&conn)?;
     let rollout_column = if columns.contains("rollout_path") {
         "rollout_path"

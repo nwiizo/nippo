@@ -9,7 +9,7 @@ Rust 製の collector が各ツールのローカルなセッション履歴を�
 
 ### 必要なもの
 
-- Rust 1.89 以上。リポジトリでの開発・CI には `rust-toolchain.toml` の Rust 1.100.1 を使います。
+- Rust 1.100 以上。リポジトリでの開発・CI には `rust-toolchain.toml` の Rust 1.100.1 を使います。
 - SQLite 3.45.3 以上の開発用ライブラリ（ソースからのビルド時）
 - Claude Code または Codex
 
@@ -231,7 +231,8 @@ nippo collect --days 0                # 全期間
 
 Claude Code の自動挿入フラグ・発言の由来、Codex の対応する provenance がある場合は、
 本人の発言と区別します。`--include-prompt-noise` では自動挿入分も `is_meta: true` 付きで
-確認できますが、`decisions` には含めません。通常出力では本人の発言が残らないセッションを
+確認できますが、`decisions` には含めません。claude.ai のプロジェクト連携で動くリモートセッションでは、
+`<relay>` / `<wake>` の封筒から本人が書いた部分だけを取り出します。通常出力では本人の発言が残らないセッションを
 除くため、自動実行の全成果を網羅する集計ではありません。
 
 Claude Code では、同じ応答が複数行に分かれていても応答数とトークン使用量を一度だけ数え、
@@ -276,6 +277,7 @@ collector はデータ収集と決定的な集計だけを担当します。文�
 Codex は `history.jsonl` に記録がないセッションも、SQLite に登録された rollout に
 対象期間内のユーザー発言があれば収集します。`history.jsonl` 自体がない場合も利用できます。
 両方にある同文の発言は、記録時刻が近いものを 1 件ずつ照合して重複を除きます。
+Codex や opencode の終了後に残る WAL モードの SQLite も、読み取り専用のまま読み込みます。
 
 ## テンプレートを変更する
 
