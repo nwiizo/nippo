@@ -289,6 +289,7 @@ JSON の `meta.period.from` と `meta.period.to` は指定した日付範囲の�
 取得できない場合は UTC オフセットを返す。`--days 0` では両端が `null` になる。
 `--from` だけを指定した場合の終了日は今日、`--to` だけを指定した場合の開始日は `null` になる。
 プロジェクト総数は `stats.projects_worked_on` の要素数から求める。
+`stats.prompt_stats` の長さは Unicode のスカラー値で数え、20 文字未満を短いプロンプトとする。
 
 既定では、AGENTS.md の指示・環境情報、スラッシュコマンド展開、ハーネス通知、
 画像プレースホルダ、中断通知、compact の導入文、短い肯定応答を user エントリから除外する。

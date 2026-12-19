@@ -66,9 +66,12 @@ pub(super) fn compute_stats(
             }
 
             // プロンプト統計
-            total_prompt_chars += ue.text.len();
+            // Count Unicode scalars, as prompt truncation does, so Japanese text is
+            // not measured as three times its length.
+            let prompt_chars = ue.text.chars().count();
+            total_prompt_chars += prompt_chars;
             total_prompts += 1;
-            if ue.text.len() < 20 {
+            if prompt_chars < 20 {
                 short_prompts += 1;
             }
         }
